@@ -38,7 +38,9 @@ def get_api_keys():
 def ask_gemini(gemini_key: str, prompt: str) -> str:
     genai.configure(api_key=gemini_key)
     model = genai.GenerativeModel("gemini-3.8-flash")
-    response = model.generate_content(prompt)
+    response = model.generate_content(prompt, request_options={"timeout": 25})
+    if not getattr(response, "text", None):
+        raise RuntimeError("Model zwrócił pustą odpowiedź.")
     return response.text
 
 
