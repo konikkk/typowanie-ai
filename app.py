@@ -1,6 +1,7 @@
 import requests
 import streamlit as st
 import google.generativeai as genai
+import time
 
 st.set_page_config(page_title="ScoreLab AI – Piłka & UFC", page_icon="🏆", layout="centered")
 st.title("🏆 MASZYNKA DO PIENIEDZY")
@@ -35,13 +36,46 @@ def get_api_keys():
     return fd_key.strip(), gemini_key.strip()
 
 
-def ask_gemini(gemini_key: str, prompt: str) -> str:
+import time
+
+
+@st.cache_data(ttl=1800)
+def list_gemini_models(gemini_key: str) -> list[str]:
     genai.configure(api_key=gemini_key)
-    model = genai.GenerativeModel("gemini-3.8-flash")
-    response = model.generate_content(prompt, request_options={"timeout": 25})
-    if not getattr(response, "text", None):
-        raise RuntimeError("Model zwrócił pustą odpowiedź.")
-    return response.text
+    models = []
+    for m in genai.list_models():
+        methods = getattr(m, "supported_generation_methods", []) or []
+        if "generateContent" in methods:
+            models.append(m.name.replace("models/", ""))
+    return models
+
+
+def ask_gemini(gemini_key: str, prompt: str, model_name: str = "gemini-3.8-flash") -> str:
+    genai.configure(api_key=gemini_key)
+    model = genai.GenerativeModel(model_name)
+    gen_config = {"max_output_tokens": 900, "temperature": 0.4}
+
+    last_error = None
+    for attempt in range(2):
+        try:
+            response = model.generate_content(
+                prompt,
+                generation_config=gen_config,
+                request_options={"timeout": 25},
+            )
+            text = getattr(response, "text", None)
+            if text and text.strip():
+                return text
+            raise RuntimeError("Model zwrócił pustą odpowiedź.")
+        except Exception as e:
+            last_error = e
+            msg = str(e)
+            if "404" in msg or "400" in msg or "API_KEY_INVALID" in msg:
+                break
+            if attempt == 0:
+                time.sleep(1)
+
+    raise RuntimeError(f"Błąd Gemini ({model_name}): {last_error}")
 
 
 @st.cache_data(ttl=600)
