@@ -1,7 +1,7 @@
+import time
+import google.generativeai as genai
 import requests
 import streamlit as st
-import google.generativeai as genai
-import time
 
 st.set_page_config(page_title="ScoreLab AI – Piłka & UFC", page_icon="🏆", layout="centered")
 st.title("🏆 MASZYNKA DO PIENIEDZY")
@@ -14,29 +14,6 @@ LEAGUES = {
     "Bundesliga": "BL1",
     "Ligue 1": "FL1",
 }
-
-
-def get_api_keys():
-    """Pobiera klucze ze Streamlit Secrets (na chmurze) lub z panelu bocznego (lokalnie)."""
-    fd_key = st.secrets.get("FOOTBALL_DATA_KEY", "") if hasattr(st, "secrets") else ""
-    gemini_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
-
-    with st.sidebar:
-        st.header("⚙️ Konfiguracja")
-        if not fd_key:
-            fd_key = st.text_input("Klucz football-data.org", type="password")
-        else:
-            st.success("football-data.org: połączono")
-
-        if not gemini_key:
-            gemini_key = st.text_input("Klucz Google Gemini API", type="password")
-        else:
-            st.success("Google Gemini API: połączono")
-
-    return fd_key.strip(), gemini_key.strip()
-
-
-import time
 
 
 @st.cache_data(ttl=1800)
@@ -78,6 +55,46 @@ def ask_gemini(gemini_key: str, prompt: str, model_name: str = "gemini-3.8-flash
     raise RuntimeError(f"Błąd Gemini ({model_name}): {last_error}")
 
 
+def get_api_keys():
+    """Pobiera klucze ze Streamlit Secrets (na chmurze) lub z panelu bocznego (lokalnie)."""
+    fd_key = st.secrets.get("FOOTBALL_DATA_KEY", "") if hasattr(st, "secrets") else ""
+    gemini_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
+
+    with st.sidebar:
+        st.header("⚙️ Konfiguracja")
+        if not fd_key:
+            fd_key = st.text_input("Klucz football-data.org", type="password")
+        else:
+            st.success("football-data.org: połączono")
+
+        if not gemini_key:
+            gemini_key = st.text_input("Klucz Google Gemini API", type="password")
+        else:
+            st.success("Google Gemini API: połączono")
+
+        clean_gemini = gemini_key.strip()
+        if clean_gemini:
+            try:
+                available_models = list_gemini_models(clean_gemini)
+                default_idx = 0
+                for preferred in ["gemini-3.8-flash", "gemini-2.5-flash"]:
+                    if preferred in available_models:
+                        default_idx = available_models.index(preferred)
+                        break
+                selected_model = st.selectbox(
+                    "Model Gemini:",
+                    options=available_models if available_models else ["gemini-3.8-flash"],
+                    index=default_idx,
+                )
+            except Exception as e:
+                st.caption(f"Nie udało się pobrać listy modeli: {e}")
+                selected_model = "gemini-3.8-flash"
+        else:
+            selected_model = "gemini-3.8-flash"
+
+    return fd_key.strip(), clean_gemini, selected_model
+
+
 @st.cache_data(ttl=600)
 def get_league_data(league_code: str, api_key: str):
     headers = {"X-Auth-Token": api_key}
@@ -103,7 +120,7 @@ def get_league_data(league_code: str, api_key: str):
     return matches, total_table
 
 
-fd_key, gemini_key = get_api_keys()
+fd_key, gemini_key, selected_model = get_api_keys()
 
 mode = st.radio(
     "Wybierz dyscyplinę:",
@@ -161,20 +178,20 @@ if mode == "⚽ Piłka nożna (Top 5 lig)":
                             Jesteś analitykiem piłkarskim. Przygotuj zwięzłą, rzetelną analizę meczu: {home} vs {away} ({selected_league_name}).
 
                             Dane z tabeli ligowej:
-                            - {home}: {home_stats}
-                            - {away}: {away_stats}
+- {home}: {home_stats}
+- {away}: {away_stats}
 
                             Dodatkowe notatki / kontekst:
                             {notes.strip() if notes.strip() else "Brak dodatkowych notatek."}
 
                             Odpowiedz po polsku w punktach:
-                            1. Główny typ (1X2)
-                            2. Szacowane prawdopodobieństwo: {home} X% | Remis Y% | {away} Z%
-                            3. Przewidywany dokładny wynik
-                            4. Bramki: Powyżej/Poniżej 2.5 gola oraz BTTS (Tak/Nie)
-                            5. Uzasadnienie i ryzyka (wprost zaznacz, jeśli brakuje danych o kontuzjach, składach lub xG)
+1. Główny typ (1X2)
+2. Szacowane prawdopodobieństwo: {home} X% | Remis Y% | {away} Z%
+3. Przewidywany dokładny wynik
+4. Bramki: Powyżej/Poniżej 2.5 gola oraz BTTS (Tak/Nie)
+5. Uzasadnienie i ryzyka (wprost zaznacz, jeśli brakuje danych o kontuzjach, składach lub xG)
                             """
-                            output = ask_gemini(gemini_key, prompt)
+                            output = ask_gemini(gemini_key, prompt, model_name=selected_model)
                             st.success("Gotowe!")
                             st.markdown(output)
 
@@ -186,37 +203,4 @@ if mode == "⚽ Piłka nożna (Top 5 lig)":
 # --- TRYB 2: UFC / MMA ---
 else:
     event_name = st.text_input("Gala / kategoria wagowa (opcjonalnie)", placeholder="np. UFC 315, waga lekka")
-    col1, col2 = st.columns(2)
-    with col1:
-        fighter1 = st.text_input("Zawodnik 1", placeholder="np. Islam Makhachev")
-    with col2:
-        fighter2 = st.text_input("Zawodnik 2", placeholder="np. Arman Tsarukyan")
-
-    ufc_notes = st.text_area(
-        "Kontekst walki (ważenie, zbijanie wagi, kontuzje, kursy, ostatnie walki – opcjonalnie)",
-        placeholder="np. Obaj zrobili wagę bez problemu, zawodnik 1 po 10 miesiącach przerwy...",
-    )
-
-    if st.button("🥊 Generuj analizę walki UFC", use_container_width=True):
-        if not gemini_key:
-            st.error("Brak klucza Google Gemini API.")
-        elif not fighter1.strip() or not fighter2.strip():
-            st.warning("Wpisz obu zawodników.")
-        else:
-            with st.spinner("Analizuję zestawienie i style walki..."):
-                prompt = f"""
-                Jesteś analitykiem MMA / UFC. Przeanalizuj walkę: {fighter1.strip()} vs {fighter2.strip()} ({event_name.strip() if event_name.strip() else "UFC"}).
-
-                Dodatkowe informacje / kontekst:
-                {ufc_notes.strip() if ufc_notes.strip() else "Brak dodatkowych informacji."}
-
-                Odpowiedz po polsku w punktach:
-                1. Typowany zwycięzca
-                2. Szacowane szanse: {fighter1.strip()} X% vs {fighter2.strip()} Y%
-                3. Najbardziej prawdopodobna metoda zwycięstwa (KO/TKO, Poddanie, Decyzja sędziowska)
-                4. Pojedynek stylów (stójka, zapasy, parter, kardio, warunki fizyczne)
-                5. Czynniki ryzyka i X-Factor (wprost zaznacz, jeśli nie masz potwierdzonych świeżych newsów z ważenia lub obozów)
-                """
-                output = ask_gemini(gemini_key, prompt)
-                st.success("Gotowe!")
-                st.markdown(output)
+    col1, col2 = st.columns(
