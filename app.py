@@ -3,7 +3,7 @@ import streamlit as st
 import google.generativeai as genai
 
 st.set_page_config(page_title="ScoreLab AI – Piłka & UFC", page_icon="🏆", layout="centered")
-st.title("🏆 ScoreLab AI")
+st.title("🏆 MASZYNKA DO PIENIEDZY")
 st.caption("Wersja testowa – predykcje Top 5 lig piłkarskich oraz UFC")
 
 LEAGUES = {
@@ -37,7 +37,7 @@ def get_api_keys():
 
 def ask_gemini(gemini_key: str, prompt: str) -> str:
     genai.configure(api_key=gemini_key)
-    model = genai.GenerativeModel("gemini-2.5-flash")
+    model = genai.GenerativeModel("gemini-3.8-flash")
     response = model.generate_content(prompt)
     return response.text
 
