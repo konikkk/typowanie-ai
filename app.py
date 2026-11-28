@@ -77,9 +77,10 @@ def get_api_keys():
             try:
                 available_models = list_gemini_models(clean_gemini)
                 default_idx = 0
-                for preferred in ["gemini-3.8-flash", "gemini-2.5-flash"]:
-                    if preferred in available_models:
-                        default_idx = available_models.index(preferred)
+              
+                for preferred in ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash"]:
+                    if preferred in options:
+                        default_idx = options.index(preferred)
                         break
                 selected_model = st.selectbox(
                     "Model Gemini:",
