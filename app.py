@@ -203,4 +203,37 @@ if mode == "⚽ Piłka nożna (Top 5 lig)":
 # --- TRYB 2: UFC / MMA ---
 else:
     event_name = st.text_input("Gala / kategoria wagowa (opcjonalnie)", placeholder="np. UFC 315, waga lekka")
-    col1, col2 = st.columns(
+    col1, col2 = st.columns(2)
+    with col1:
+        fighter1 = st.text_input("Zawodnik 1", placeholder="np. Islam Makhachev")
+    with col2:
+        fighter2 = st.text_input("Zawodnik 2", placeholder="np. Arman Tsarukyan")
+
+    ufc_notes = st.text_area(
+        "Kontekst walki (ważenie, zbijanie wagi, kontuzje, kursy, ostatnie walki – opcjonalnie)",
+        placeholder="np. Obaj zrobili wagę bez problemu, zawodnik 1 po 10 miesiącach przerwy...",
+    )
+
+    if st.button("🥊 Generuj analizę walki UFC", use_container_width=True):
+        if not gemini_key:
+            st.error("Brak klucza Google Gemini API.")
+        elif not fighter1.strip() or not fighter2.strip():
+            st.warning("Wpisz obu zawodników.")
+        else:
+            with st.spinner("Analizuję zestawienie i style walki..."):
+                prompt = f"""
+                Jesteś analitykiem MMA / UFC. Przeanalizuj walkę: {fighter1.strip()} vs {fighter2.strip()} ({event_name.strip() if event_name.strip() else "UFC"}).
+
+                Dodatkowe informacje / kontekst:
+                {ufc_notes.strip() if ufc_notes.strip() else "Brak dodatkowych informacji."}
+
+                Odpowiedz po polsku w punktach:
+1. Typowany zwycięzca
+2. Szacowane szanse: {fighter1.strip()} X% vs {fighter2.strip()} Y%
+3. Najbardziej prawdopodobna metoda zwycięstwa (KO/TKO, Poddanie, Decyzja sędziowska)
+4. Pojedynek stylów (stójka, zapasy, parter, kardio, warunki fizyczne)
+5. Czynniki ryzyka i X-Factor (wprost zaznacz, jeśli nie masz potwierdzonych świeżych newsów z ważenia lub obozów)
+                """
+                output = ask_gemini(gemini_key, prompt, model_name=selected_model)
+                st.success("Gotowe!")
+                st.markdown(output)
