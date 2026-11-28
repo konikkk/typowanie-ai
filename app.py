@@ -27,30 +27,42 @@ def list_gemini_models(gemini_key: str) -> list[str]:
     return models
 
 
-def ask_gemini(gemini_key: str, prompt: str, model_name: str = "gemini-3.8-flash") -> str:
+def ask_gemini(
+    gemini_key: str,
+    prompt: str,
+    model_name: str = "gemini-3.5-flash-lite",
+    fallback_models: list[str] | None = None,
+) -> str:
     genai.configure(api_key=gemini_key)
-    model = genai.GenerativeModel(model_name)
     gen_config = {"max_output_tokens": 900, "temperature": 0.4}
 
+    candidates = [model_name]
+    if fallback_models:
+        for m in fallback_models:
+            if m != model_name and m not in candidates:
+                candidates.append(m)
+
     last_error = None
-    for attempt in range(2):
-        try:
-            response = model.generate_content(
-                prompt,
-                generation_config=gen_config,
-                request_options={"timeout": 25},
-            )
-            text = getattr(response, "text", None)
-            if text and text.strip():
-                return text
-            raise RuntimeError("Model zwrócił pustą odpowiedź.")
-        except Exception as e:
-            last_error = e
-            msg = str(e)
-            if "404" in msg or "400" in msg or "API_KEY_INVALID" in msg:
-                break
-            if attempt == 0:
-                time.sleep(1)
+    for candidate in candidates[:3]:
+        model = genai.GenerativeModel(candidate)
+        for attempt in range(2):
+            try:
+                response = model.generate_content(
+                    prompt,
+                    generation_config=gen_config,
+                    request_options={"timeout": 25},
+                )
+                text = getattr(response, "text", None)
+                if text and text.strip():
+                    return text
+                raise RuntimeError("Model zwrócił pustą odpowiedź.")
+            except Exception as e:
+                last_error = e
+                msg = str(e)
+                if "404" in msg or "400" in msg or "API_KEY_INVALID" in msg:
+                    break
+                if attempt == 0:
+                    time.sleep(1)
 
     raise RuntimeError(f"Błąd Gemini ({model_name}): {last_error}")
 
@@ -59,6 +71,7 @@ def get_api_keys():
     """Pobiera klucze ze Streamlit Secrets (na chmurze) lub z panelu bocznego (lokalnie)."""
     fd_key = st.secrets.get("FOOTBALL_DATA_KEY", "") if hasattr(st, "secrets") else ""
     gemini_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
+    available_models: list[str] = []
 
     with st.sidebar:
         st.header("⚙️ Konfiguracja")
@@ -75,25 +88,41 @@ def get_api_keys():
         clean_gemini = gemini_key.strip()
         if clean_gemini:
             try:
-                available_models = list_gemini_models(clean_gemini)
+                all_models = list_gemini_models(clean_gemini)
+                text_models = [
+                    m
+                    for m in all_models
+                    if m.startswith("gemini-")
+                    and not any(
+                        x in m
+                        for x in ["tts", "live", "audio", "image", "embedding", "veo", "imagen"]
+                    )
+                ]
+                options = text_models if text_models else all_models
+                available_models = options
+
                 default_idx = 0
-              
-                for preferred in ["gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-3.8-flash"]:
+                for preferred in [
+                    "gemini-3.5-flash-lite",
+                    "gemini-4-hydrogen",
+                    "gemini-3.8-flash",
+                ]:
                     if preferred in options:
                         default_idx = options.index(preferred)
                         break
+
                 selected_model = st.selectbox(
                     "Model Gemini:",
-                    options=available_models if available_models else ["gemini-3.8-flash"],
+                    options=options if options else ["gemini-3.5-flash-lite"],
                     index=default_idx,
                 )
             except Exception as e:
                 st.caption(f"Nie udało się pobrać listy modeli: {e}")
-                selected_model = "gemini-3.8-flash"
+                selected_model = "gemini-3.5-flash-lite"
         else:
-            selected_model = "gemini-3.8-flash"
+            selected_model = "gemini-3.5-flash-lite"
 
-    return fd_key.strip(), clean_gemini, selected_model
+    return fd_key.strip(), clean_gemini, selected_model, available_models
 
 
 @st.cache_data(ttl=600)
@@ -121,7 +150,7 @@ def get_league_data(league_code: str, api_key: str):
     return matches, total_table
 
 
-fd_key, gemini_key, selected_model = get_api_keys()
+fd_key, gemini_key, selected_model, available_models = get_api_keys()
 
 mode = st.radio(
     "Wybierz dyscyplinę:",
@@ -192,7 +221,12 @@ if mode == "⚽ Piłka nożna (Top 5 lig)":
 4. Bramki: Powyżej/Poniżej 2.5 gola oraz BTTS (Tak/Nie)
 5. Uzasadnienie i ryzyka (wprost zaznacz, jeśli brakuje danych o kontuzjach, składach lub xG)
                             """
-                            output = ask_gemini(gemini_key, prompt, model_name=selected_model)
+                            output = ask_gemini(
+                                gemini_key,
+                                prompt,
+                                model_name=selected_model,
+                                fallback_models=available_models,
+                            )
                             st.success("Gotowe!")
                             st.markdown(output)
 
@@ -235,6 +269,11 @@ else:
 4. Pojedynek stylów (stójka, zapasy, parter, kardio, warunki fizyczne)
 5. Czynniki ryzyka i X-Factor (wprost zaznacz, jeśli nie masz potwierdzonych świeżych newsów z ważenia lub obozów)
                 """
-                output = ask_gemini(gemini_key, prompt, model_name=selected_model)
+                output = ask_gemini(
+                    gemini_key,
+                    prompt,
+                    model_name=selected_model,
+                    fallback_models=available_models,
+                )
                 st.success("Gotowe!")
                 st.markdown(output)
